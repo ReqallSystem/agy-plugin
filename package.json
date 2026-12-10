@@ -1,0 +1,30 @@
+{
+  "name": "@reqall/agy-plugin",
+  "version": "2026.12.2",
+  "description": "Reqall plugin for Google Antigravity — persistent semantic memory for AI agents",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "bin": {
+    "reqall-agy-plugin": "dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test tests/hooks.test.mjs",
+    "validate": "agy plugin validate . --strict",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "files": [
+    "dist",
+    "plugin.json",
+    "mcp_config.json",
+    "hooks.json",
+    "rules",
+    "skills",
+    "agents"
+  ],
+  "license": "MIT"
+}

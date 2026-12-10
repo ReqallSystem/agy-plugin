@@ -1,0 +1,78 @@
+{
+  "reqall-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./dist/src/hooks/session-start.js",
+        "timeout": 15
+      }
+    ]
+  },
+  "reqall-pre-invocation": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./dist/src/hooks/pre-invocation.js",
+        "timeout": 15
+      }
+    ]
+  },
+  "reqall-post-invocation": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./dist/src/hooks/post-invocation.js",
+        "timeout": 15
+      }
+    ]
+  },
+  "reqall-tracker": {
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*upsert_record|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./dist/src/hooks/reqall-track.js",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*(upsert_record|get_record|upsert_link|upsert_project|subscribe_project|poll_subscriptions)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./dist/src/hooks/reqall-track.js",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "reqall-activity": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./dist/src/hooks/post-tool.js",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "reqall-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./dist/src/hooks/stop.js",
+        "timeout": 15
+      }
+    ]
+  }
+}

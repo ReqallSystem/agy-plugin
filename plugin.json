@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "reqall",
+  "displayName": "Reqall",
+  "version": "2026.12.2",
+  "description": "Persistent semantic memory for Antigravity agents — automatically gleans project context, records agreed intent, documents work incrementally, persists and reconciles session outcomes, and surfaces memory updates from other sessions.",
+  "author": {
+    "name": "ReqallSystem",
+    "url": "https://www.reqall.net"
+  },
+  "homepage": "https://www.reqall.net",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ReqallSystem/agy-plugin"
+  },
+  "suggestedPrompts": [
+    "Gather Reqall context for this project",
+    "Review open Reqall records for this project",
+    "Run Reqall SLEEP to compress project memory"
+  ]
+}
