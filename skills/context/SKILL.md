@@ -24,7 +24,17 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
 3. **List open records** — Call Reqall `list_records` with `project_id` and
    `status: "open"` to surface active issues, specs, and todos.
 
-4. **Subscribe once (OAuth sessions)** — When the `SessionStart` hook message
+4. **List procedures** — A procedure (`kind: "proc"`) is how a recurring action
+   is done in this project: releasing, migrating, adding a dependency. Call
+   Reqall `list_records` with `project_id` and `kind: "proc"`, no status filter,
+   and pass over any that are `inactive` or `archived`; if `total` exceeds the
+   page, fetch the rest with `offset`. When one covers the task, call
+   `get_record` and follow its steps. If the work shows a step is wrong or
+   missing, correct the procedure with `upsert_record` (pass its `id`) before
+   finishing. Skip this step when the `kind` enum in the tool schema does not
+   list `proc` (older server).
+
+5. **Subscribe once (OAuth sessions)** — When the `SessionStart` hook message
    includes a `subscribe_project` step, call Reqall `subscribe_project` with
    `project_id` and `subscriber` set to the `conversationId` from the hook
    message. Each session keeps its own cursor starting at the current head.
@@ -32,19 +42,20 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
    `REQALL_API_KEY`). If the tool does not exist, the server predates
    subscriptions — say nothing and continue.
 
-5. **Check impact (if relevant)** — If the task involves changing an existing
+6. **Check impact (if relevant)** — If the task involves changing an existing
    record or component, call Reqall `impact` to surface downstream records that
    may be affected. Skip for new work or simple questions.
 
-6. **Present context** — Summarize findings concisely:
+7. **Present context** — Summarize findings concisely:
    - Relevant records from search
    - Open items for this project
+   - Procedures that cover the task
    - Impact analysis results (if run)
 
    Call `get_record` for full details on any records that look particularly
    relevant.
 
-7. **Hand off to intent (if scope is agreed)** — If the task has agreed scope
+8. **Hand off to intent (if scope is agreed)** — If the task has agreed scope
    — an implementation plan was approved, or the user requested a specific,
    non-trivial change — invoke the `intend` skill before the first edit so the
    spec/arch record exists and is linked. Skip for chores, questions, and
@@ -55,6 +66,7 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
 - Simple question or chat (no coding task): only run step 2 (search).
 - Search returns nothing: say so and proceed — the project may be new.
 - No open records: omit step 3 output.
+- No procedures: omit step 4 output.
 
 ## Subscribed Updates
 

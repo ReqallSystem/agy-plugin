@@ -41,7 +41,7 @@ emitInjectStep(
   `[reqall] Follow the Reqall \`context\` skill with project_name="${name}": ` +
     `(1) call upsert_project using EXACTLY name="${name}", ` +
     `(2) search Reqall for context relevant to the user's task, ` +
-    `(3) list open records for this project. ` +
+    `(3) list open records for this project, and its procedures (kind=proc) when the server offers that kind. ` +
     subscribe +
     `Skip impact analysis unless the task changes existing tracked work. ` +
     `Reserved routing: machine-specific config/fixes -> "${machineProjectName()}", ` +

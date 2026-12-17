@@ -1,6 +1,6 @@
 {
   "name": "@reqall/agy-plugin",
-  "version": "2026.12.2",
+  "version": "2026.12.4",
   "description": "Reqall plugin for Google Antigravity — persistent semantic memory for AI agents",
   "type": "module",
   "main": "dist/src/index.js",

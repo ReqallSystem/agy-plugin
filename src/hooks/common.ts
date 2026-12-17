@@ -41,6 +41,8 @@ export interface HookInput {
   toolCall?: ToolCallPayload;
   stepIdx?: number;
   error?: string;
+  result?: unknown;
+  toolResponse?: unknown;
   // PreInvocation / PostInvocation
   invocationNum?: number;
   initialNumSteps?: number;

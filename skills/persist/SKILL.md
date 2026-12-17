@@ -27,14 +27,22 @@ Duplicate Check rules in `rules/AGENTS.md`.
 | New or updated specification                                           | spec  | open                                                  |
 | Test scenario added                                                    | test  | open                                                  |
 | Session progress log: what was done, in what order, against what intent| work  | resolved (or `active` if the task continues later)    |
-| Durable reference note: fact, how-to, convention                       | info  | active                                                |
+| Procedure: the steps for a recurring action (how to release, migrate, add a dependency) | proc | active |
+| Durable reference note: fact or convention that fits no other kind     | info  | active                                                |
 | Trivial / Q&A / unclassifiable                                         | --    | skip                                                  |
 | Git bookkeeping only (`git add`/`commit`/`push`, `gh pr create`/`merge`)| --   | skip                                                  |
 
 Prefer **one `work` record per session** over a pile of `todo/resolved` records
 for finished steps. Work records are ephemeral: SLEEP later promotes their
-durable content into spec/arch/info records and deletes the log. Reserve `todo`
-for things still to do and `issue` for bugs.
+durable content into spec/arch/info/proc records and deletes the log. Reserve
+`todo` for things still to do and `issue` for bugs.
+
+Write a `proc` record as numbered steps or pseudocode, one action per record.
+Search for an existing procedure first and update it instead of writing a second
+one; when the work showed a step of an existing procedure is wrong, correct that
+record; set one `inactive` when it no longer applies. When the `kind` enum in
+the tool schema does not list `proc` (older server), save the note as `info`
+instead.
 
 ## Title Conventions
 
@@ -42,6 +50,7 @@ Prefix titles to aid scanning:
 - Issues: `BUG:`, `TASK:`, `BLOCKER:`, `QUESTION:`
 - Specs: `ARCH:`, `API:`, `AUTH:`, `DATA:`, `UI:`
 - Work logs: `WORK:`
+- Procedures: `PROC:`
 
 ## Steps
 
@@ -61,6 +70,8 @@ Prefix titles to aid scanning:
    - Specs written, changed, or discussed
    - Tests added or updated
    - Tasks identified for future work
+   - Procedures worked out, corrected, or found to be obsolete (how a recurring
+     action is done), even when no code changed
    - Plans or findings produced by subagents
 
    Check the hook message for "Records this session already wrote" — if a record

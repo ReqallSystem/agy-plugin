@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -53,6 +53,7 @@ describe('Reqall Antigravity Hooks', () => {
     assert.match(msg, /project_name="acme\/widget"/);
     assert.match(msg, /session_id="agy:conv-123"/);
     assert.match(msg, /subscribe_project/);
+    assert.match(msg, /procedures \(kind=proc\)/);
   });
 
   it('PreInvocation gates on invocationNum === 0 and remembers project_name hint', () => {
@@ -206,13 +207,54 @@ describe('Reqall Antigravity Hooks', () => {
     );
     assert.deepEqual(canceled, {});
 
-    // Simulate written spec intent via eager MCP tool + transcript entry
+    // Simulate written spec intent via eager MCP tool + real Antigravity transcript
+    // format (truncated transcript.jsonl + complete sibling transcript_full.jsonl
+    // matched by step_index === stepIdx, with prose before JSON).
+    const fullTranscriptPath = join(workDir, 'transcript_full.jsonl');
     writeFileSync(
       transcriptPath,
       JSON.stringify({
-        toolCallId: 'mcp-1',
-        result: { ok: true, action: 'created', record: { id: 42, kind: 'spec', title: 'SPEC: New auth flow' } },
+        step_index: 10,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        content: 'Created At: 2026-12-16T19:33:29-06:00\n<truncated>',
+        truncated_fields: ['content'],
       }) + '\n',
+    );
+    writeFileSync(
+      fullTranscriptPath,
+      JSON.stringify({
+        step_index: 9,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'mcp_reqall_upsert_record', args: { kind: 'spec', title: 'SPEC: New auth flow' } }],
+      }) +
+        '\n' +
+        JSON.stringify({
+          step_index: 10,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'DONE',
+          content:
+            'Created At: 2026-12-16T19:33:29-06:00\n' +
+            'Completed At: 2026-12-16T19:33:30-06:00\n' +
+            'Created [spec] #42 SPEC: New auth flow (status: open)\n' +
+            JSON.stringify({
+              ok: true,
+              data: {
+                action: 'created',
+                record: {
+                  id: 42,
+                  kind: 'spec',
+                  title: 'SPEC: New auth flow',
+                  body: 'Body mentioning {"ok":false} as an example must not corrupt parsing',
+                },
+              },
+            }),
+        }) +
+        '\n',
     );
     const preAllow = runHook(
       'reqall-track.js',
@@ -220,6 +262,7 @@ describe('Reqall Antigravity Hooks', () => {
         conversationId: 'conv-stop',
         cwd: workDir,
         hookEventName: 'PreToolUse',
+        stepIdx: 10,
         toolCall: { id: 'mcp-1', name: 'mcp_reqall_upsert_record', args: { kind: 'spec', title: 'SPEC: New auth flow' } },
       },
       env,
@@ -232,6 +275,7 @@ describe('Reqall Antigravity Hooks', () => {
         conversationId: 'conv-stop',
         cwd: workDir,
         transcriptPath,
+        stepIdx: 10,
         hookEventName: 'PostToolUse',
         toolCall: { id: 'mcp-1', name: 'mcp_reqall_upsert_record', args: { kind: 'spec', title: 'SPEC: New auth flow' } },
       },
@@ -252,21 +296,45 @@ describe('Reqall Antigravity Hooks', () => {
     assert.equal(firstStop.decision, 'continue');
     assert.match(firstStop.reason, /#42 spec/);
 
-    // Simulate outcome work record via lazy call_mcp_tool implementing #42
+    // Simulate outcome work record via lazy call_mcp_tool implementing #42,
+    // verified via transcript_full.jsonl step_index === 12.
+    writeFileSync(
+      fullTranscriptPath,
+      JSON.stringify({
+        step_index: 12,
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        content:
+          'Created At: 2026-12-16T19:33:35-06:00\n' +
+          'Completed At: 2026-12-16T19:33:36-06:00\n' +
+          'Created [work] #99 WORK: Implemented auth flow (status: resolved) Links: 1 created, 0 existing, 0 failed\n' +
+          JSON.stringify({
+            ok: true,
+            data: {
+              action: 'created',
+              record: { id: 99, kind: 'work', title: 'WORK: Implemented auth flow' },
+              links: [{ target_id: 42, relationship: 'implements', action: 'created' }],
+            },
+          }),
+      }) + '\n',
+      { flag: 'a' },
+    );
     runHook(
       'reqall-track.js',
       {
         conversationId: 'conv-stop',
         cwd: workDir,
+        transcriptPath,
+        stepIdx: 12,
         hookEventName: 'PostToolUse',
         toolCall: {
           id: 'mcp-2',
           name: 'call_mcp_tool',
           args: {
-            serverName: 'reqall',
+            serverName: 'reqall_reqall',
             toolName: 'upsert_record',
             arguments: {
-              id: 99,
               kind: 'work',
               title: 'WORK: Implemented auth flow',
               links: [{ target_id: 42, relationship: 'implements' }],
@@ -289,5 +357,208 @@ describe('Reqall Antigravity Hooks', () => {
       env,
     );
     assert.deepEqual(verifyStop, {});
+  });
+
+  it('reqall-track refuses unverified/duplicate_candidate writes and excludes proc from activity coverage', () => {
+    const env = { PLUGIN_DATA: dataDir, REQALL_PROJECT_NAME: 'acme/app', REQALL_PERSIST_INTERVAL_MIN: '0' };
+
+    // 1. Edit a file -> activity is owed
+    runHook(
+      'post-tool.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'e1', name: 'edit_file', args: { Path: join(workDir, 'app.ts') } },
+      },
+      env,
+    );
+
+    // 2. Unverified upsert_record (no result and no transcript) must NOT credit coverage
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'w-unverified', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Unverified' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'w-unverified', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Unverified' } } },
+      },
+      env,
+    );
+
+    // 3. duplicate_candidate response via direct result payload must NOT credit coverage
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'w-dup', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Dup' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'w-dup', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Dup' } } },
+        result: JSON.stringify({
+          ok: false,
+          error: { code: 'duplicate_candidate', candidates: [{ id: 77, title: 'WORK: Existing' }] },
+        }),
+      },
+      env,
+    );
+
+    // 4. Verified proc update via direct result payload must NOT cover prior code edit
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'w-proc', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'proc', title: 'PROC: Release' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'w-proc', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'proc', title: 'PROC: Release' } } },
+        result:
+          'Updated [proc] #88 PROC: Release (status: active)\n' +
+          JSON.stringify({ ok: true, data: { action: 'updated', record: { id: 88, kind: 'proc', title: 'PROC: Release' } } }),
+      },
+      env,
+    );
+
+    // Stop must STILL continue because none of the above proved code work was persisted
+    const stopStillOwed = runHook(
+      'stop.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        terminationReason: 'NO_TOOL_CALL',
+        continuationActive: false,
+      },
+      env,
+    );
+    assert.equal(stopStillOwed.decision, 'continue');
+    assert.match(stopStillOwed.reason, /#88 proc/);
+
+    // 5. Verified work save via direct result payload DOES cover the activity
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'w-ok', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Done' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'w-ok', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'work', title: 'WORK: Done' } } },
+        result:
+          'Created [work] #91 WORK: Done (status: resolved)\n' +
+          JSON.stringify({ ok: true, data: { action: 'created', record: { id: 91, kind: 'work', title: 'WORK: Done' } } }),
+      },
+      env,
+    );
+
+    // Now a fresh Stop (continuationActive: false) stays quiet because activity is covered
+    const stopCovered = runHook(
+      'stop.js',
+      {
+        conversationId: 'conv-cov',
+        cwd: workDir,
+        terminationReason: 'NO_TOOL_CALL',
+        continuationActive: false,
+      },
+      env,
+    );
+    assert.deepEqual(stopCovered, {});
+  });
+
+  it('procedures (proc kind) are documented across context, persist, document, documenter, and rules', () => {
+    const contextSkill = readFileSync(join(ROOT, 'skills', 'context', 'SKILL.md'), 'utf-8');
+    assert.match(contextSkill, /kind: "proc"/);
+    assert.match(contextSkill, /inactive.*archived/i);
+    assert.match(contextSkill, /older server/i);
+
+    for (const rel of [
+      join('skills', 'persist', 'SKILL.md'),
+      join('skills', 'document', 'SKILL.md'),
+      join('agents', 'reqall-documenter.md'),
+    ]) {
+      const text = readFileSync(join(ROOT, rel), 'utf-8');
+      assert.match(text, /`proc`|\| proc \|/, `${rel} mentions proc kind`);
+      assert.match(text, /PROC:/, `${rel} mentions PROC: prefix`);
+      assert.match(text, /`inactive`/, `${rel} retires obsolete procedures`);
+      assert.match(text, /older server/i, `${rel} falls back on older servers`);
+    }
+
+    const persistSkill = readFileSync(join(ROOT, 'skills', 'persist', 'SKILL.md'), 'utf-8');
+    assert.match(persistSkill, /Procedures worked out, corrected, or found to be obsolete/);
+
+    const rules = readFileSync(join(ROOT, 'rules', 'AGENTS.md'), 'utf-8');
+    assert.match(rules, /kind: "proc"/);
+    assert.match(rules, /PROC:/);
+  });
+
+  it('check and sleep skills disable model invocation, and check covers evidence & guardrails', () => {
+    const sleep = readFileSync(join(ROOT, 'skills', 'sleep', 'SKILL.md'), 'utf-8');
+    const sleepFrontmatter = sleep.split('---', 3)[1];
+    assert.match(sleepFrontmatter, /^name: sleep$/m);
+    assert.match(sleepFrontmatter, /^disable-model-invocation: true$/m);
+
+    const skill = readFileSync(join(ROOT, 'skills', 'check', 'SKILL.md'), 'utf-8');
+    const frontmatter = skill.split('---', 3)[1];
+    assert.match(frontmatter, /^name: check$/m);
+    assert.match(frontmatter, /^disable-model-invocation: true$/m);
+    assert.match(frontmatter, /ONLY when the user explicitly asks/i);
+    assert.match(skill, /If `check_project` is not offered, the server\s+is older: say so and stop/);
+    assert.match(skill, /ask once before writing/);
+    assert.match(skill, /Do not add a link to make the check pass/);
+    assert.match(skill, /Do not move private evidence into a wider audience/);
+    assert.match(skill, /Never delete a record here/);
+    assert.match(skill, /`blocked_by_total`/);
+    assert.match(skill, /session_id="agy:<conversationId>"/);
+    assert.match(skill, /rules\/AGENTS\.md/);
+    // Evidence table must match the server's (reqall_net server/src/lib/link-rules.ts).
+    assert.match(skill, /\| `todo`, `issue` \| `resolved`/);
+    assert.match(skill, /\| `arch` \| `resolved` or `active` \|/);
+    assert.match(skill, /\| `work` \| any status \|/);
+    assert.match(skill, /\| `info`, `proc`, `test` \| any status except `inactive` \|/);
+    assert.match(skill, /\| `spec` \| never/);
+  });
+
+  it('manifest, package.json, and package-lock.json versions stay in sync', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
+    const manifest = JSON.parse(readFileSync(join(ROOT, 'plugin.json'), 'utf-8'));
+    const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf-8'));
+    assert.equal(manifest.version, pkg.version);
+    assert.equal(lock.version, pkg.version);
+    assert.equal(lock.packages[''].version, pkg.version);
   });
 });

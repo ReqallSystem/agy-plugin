@@ -34,11 +34,15 @@ preferences/conventions to `.user` and machine-specific config/fixes to the
    new bug → `issue`/`open`, completed task → `todo`/`resolved`, new task →
    `todo`/`open`, architecture decision → `arch`/`resolved`, spec → `spec`/`open`,
    test scenario → `test`/`open`, progress on a larger task → `work`/`active`,
-   durable reference note → `info`/`active`). Most incremental activity is
-   progress: prefer updating the session's existing `work` record over creating
-   one per tool use. Prefix titles: `BUG:`, `TASK:`, `FEAT:`, `REFACTOR:`,
-   `ARCH:`, `API:`, `DATA:`, `UI:`, `WORK:`. Include what was done, why, file
-   paths, and details useful for future semantic search.
+   steps for a recurring action → `proc`/`active`, durable reference note →
+   `info`/`active`). Write a `proc` as numbered steps, update an existing
+   procedure instead of adding a second, and set one the work showed to be
+   obsolete to `inactive`; when the `kind` enum does not list `proc` (older
+   server), use `info`/`active`. Most incremental activity is progress: prefer
+   updating the session's existing `work` record over creating one per tool use.
+   Prefix titles: `BUG:`, `TASK:`, `FEAT:`, `REFACTOR:`, `ARCH:`, `API:`,
+   `DATA:`, `UI:`, `PROC:`, `WORK:`. Include what was done, why, file paths,
+   and details useful for future semantic search.
 5. Pass `session_id="agy:<conversationId>"` on every write tool whose schema
    lists `session_id`; omit it on older servers.
 6. Link related records found in step 3 — pass them as inline `links` on the

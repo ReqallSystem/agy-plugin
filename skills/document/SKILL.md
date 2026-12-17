@@ -40,16 +40,24 @@ build/deploy changes, database migrations, configuration changes, etc.
 | New or updated specification                                     | spec  | open     |
 | Test scenario added                                              | test  | open     |
 | Progress on a larger task (a step, not a standalone deliverable) | work  | active   |
-| Durable reference note: fact, how-to, convention                 | info  | active   |
+| Procedure: the steps for a recurring action (how to release, migrate, add a dependency) | proc | active |
+| Durable reference note: fact or convention that fits no other kind | info  | active   |
 | Trivial / no-op / Git bookkeeping only                           | --    | skip     |
 
 Prefer updating the session's existing `work` record (found via search) over
 creating one per tool use.
 
+Write a `proc` record as numbered steps or pseudocode, one action per record.
+Search for an existing procedure first and update it instead of writing a second
+one; when the work showed a step of an existing procedure is wrong, correct that
+record; set one `inactive` when it no longer applies. When the `kind` enum in
+the tool schema does not list `proc` (older server), save the note as `info`
+instead.
+
 ## Title Conventions
 
 Prefix titles: `BUG:`, `TASK:`, `BLOCKER:`, `ARCH:`, `API:`, `AUTH:`, `DATA:`,
-`UI:`, `FEAT:`, `REFACTOR:`, `WORK:`.
+`UI:`, `FEAT:`, `REFACTOR:`, `PROC:`, `WORK:`.
 
 ## Steps
 

@@ -7,10 +7,14 @@
  * - Lazy-loaded: toolCall.name === "call_mcp_tool" with serverName/toolName/arguments
  * - Eager:       toolCall.name === "mcp_<server>_<tool>" (or "mcp__<server>__<tool>")
  *
- * Because Antigravity's PostToolUse payload does not include the tool result
- * directly, this hook reads structured intent/link/project data from toolCall.args
- * and optionally inspects the tail of `transcriptPath` (when present and flushed)
- * to recover server-assigned record/project IDs and inline link results.
+ * Recovers server-assigned record/project IDs and inline link results from the
+ * hook payload's `result` / `toolResponse` field when present, or from the
+ * corresponding `step_index === stepIdx` entry in `transcript_full.jsonl`
+ * (preferred, untruncated) / `transcript.jsonl`.
+ *
+ * Credits a save only when a record ID is actually proven by the response
+ * (`found.id !== undefined`), and excludes `proc` writes from covering prior
+ * session activity so fixing a procedure never masks unsaved code edits.
  */
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import {
@@ -39,6 +43,8 @@ const TRACKED_OPS = new Set([
   'subscribe_project',
   'poll_subscriptions',
 ]);
+
+const SKIP_WALK_KEYS = new Set(['body', 'excerpt', 'thinking']);
 
 interface ResolvedMcpCall {
   op: string;
@@ -87,17 +93,51 @@ interface FoundRecord {
   linked: number[];
 }
 
+function parseEmbeddedJson(text: string): unknown[] {
+  const t = text.trim();
+  if (!t) return [];
+  if (t.startsWith('{') || t.startsWith('[')) {
+    try {
+      return [JSON.parse(t)];
+    } catch {
+      // fall through to line/substring scanning
+    }
+  }
+  // Antigravity transcript entries wrap MCP responses as prose lines followed by
+  // a single-line JSON envelope, e.g.:
+  //   Created At: ...
+  //   Completed At: ...
+  //   Created [work] #123 ...
+  //   {"ok":true,"data":{...}}
+  const parsed: unknown[] = [];
+  for (const rawLine of t.split('\n')) {
+    const line = rawLine.trim();
+    if (!line || (line[0] !== '{' && line[0] !== '[')) continue;
+    try {
+      parsed.push(JSON.parse(line));
+    } catch {
+      // ignore non-JSON line
+    }
+  }
+  if (parsed.length > 0) return parsed;
+
+  // Fallback for multi-line JSON preceded by prose.
+  const objStart = t.indexOf('\n{');
+  const objEnd = t.lastIndexOf('}');
+  if (objStart >= 0 && objEnd > objStart) {
+    try {
+      return [JSON.parse(t.slice(objStart + 1, objEnd + 1))];
+    } catch {
+      // ignore
+    }
+  }
+  return [];
+}
+
 function walk(value: unknown, found: FoundRecord, depth = 0): void {
   if (depth > 8 || value === null || value === undefined) return;
   if (typeof value === 'string') {
-    const t = value.trim();
-    if (t.startsWith('{') || t.startsWith('[')) {
-      try {
-        walk(JSON.parse(t), found, depth + 1);
-      } catch {
-        // ignore
-      }
-    }
+    for (const item of parseEmbeddedJson(value)) walk(item, found, depth + 1);
     return;
   }
   if (Array.isArray(value)) {
@@ -131,39 +171,86 @@ function walk(value: unknown, found: FoundRecord, depth = 0): void {
     ) {
       found.linked.push(obj.target_id);
     }
-    for (const v of Object.values(obj)) walk(v, found, depth + 1);
+    for (const [k, v] of Object.entries(obj)) {
+      if (SKIP_WALK_KEYS.has(k)) continue;
+      walk(v, found, depth + 1);
+    }
   }
 }
 
-/**
- * Best-effort scan of the tail of transcriptPath for a tool result matching
- * toolCallId. Fast O(1) bounded read (32 KiB max).
- */
-function readTranscriptResult(transcriptPath: string | undefined, toolCallId: string | undefined): unknown {
-  if (!transcriptPath || !toolCallId) return undefined;
+function readTailLines(filePath: string, maxBytes: number): string[] {
   let fd: number | undefined;
   try {
-    fd = openSync(transcriptPath, 'r');
+    fd = openSync(filePath, 'r');
     const size = fstatSync(fd).size;
-    const maxRead = 32 * 1024;
-    const start = Math.max(0, size - maxRead);
+    const start = Math.max(0, size - maxBytes);
     const len = size - start;
-    if (len <= 0) return undefined;
+    if (len <= 0) return [];
     const buf = Buffer.alloc(len);
     readSync(fd, buf, 0, len, start);
-    const lines = buf.toString('utf-8').split('\n').reverse();
-    for (const line of lines) {
-      if (!line.includes(toolCallId)) continue;
-      try {
-        return JSON.parse(line);
-      } catch {
-        // partial line at chunk boundary
-      }
-    }
+    return buf.toString('utf-8').split('\n').reverse();
   } catch {
-    // unreadable or absent
+    return [];
   } finally {
     if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function findEntryInFile(
+  filePath: string,
+  stepIdx: number | undefined,
+  toolCallId: string | undefined,
+  maxBytes: number,
+): unknown {
+  const lines = readTailLines(filePath, maxBytes);
+  let fallbackMatch: unknown;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let parsed: Record<string, unknown>;
+    try {
+      const obj = JSON.parse(line);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+      parsed = obj as Record<string, unknown>;
+    } catch {
+      // partial line at chunk boundary
+      continue;
+    }
+    if (parsed.type === 'PLANNER_RESPONSE') continue;
+
+    if (typeof stepIdx === 'number') {
+      const entryStep = typeof parsed.step_index === 'number' ? parsed.step_index : parsed.stepIdx;
+      if (entryStep === stepIdx) return parsed;
+    }
+    if (fallbackMatch === undefined && toolCallId) {
+      if (parsed.toolCallId === toolCallId || parsed.tool_call_id === toolCallId) {
+        fallbackMatch = parsed;
+      }
+    }
+  }
+  return fallbackMatch;
+}
+
+/**
+ * Best-effort bounded scan of the transcript tail for the tool result entry.
+ * Prefers `transcript_full.jsonl` (untruncated sibling of `transcript.jsonl`)
+ * and matches by `step_index === stepIdx` (the real Antigravity transcript
+ * format), falling back to `toolCallId` when `stepIdx` is absent.
+ */
+function readTranscriptResult(
+  transcriptPath: string | undefined,
+  stepIdx: number | undefined,
+  toolCallId: string | undefined,
+): unknown {
+  if (!transcriptPath || (typeof stepIdx !== 'number' && !toolCallId)) return undefined;
+  const candidates: Array<[string, number]> = [];
+  if (/(?:^|[\\/])transcript\.jsonl$/.test(transcriptPath)) {
+    candidates.push([transcriptPath.replace(/transcript\.jsonl$/, 'transcript_full.jsonl'), 256 * 1024]);
+  }
+  candidates.push([transcriptPath, 128 * 1024]);
+
+  for (const [path, maxBytes] of candidates) {
+    const entry = findEntryInFile(path, stepIdx, toolCallId, maxBytes);
+    if (entry !== undefined) return entry;
   }
   return undefined;
 }
@@ -203,8 +290,19 @@ if (!mcp) {
 
 const { op, args: toolInput } = mcp;
 const found: FoundRecord = { linked: [] };
-const transcriptEntry = readTranscriptResult(input.transcriptPath, toolCallId);
-if (transcriptEntry !== undefined) walk(transcriptEntry, found);
+const directResult = input.result !== undefined ? input.result : input.toolResponse;
+if (directResult !== undefined) walk(directResult, found);
+if (
+  found.id === undefined &&
+  found.ok === undefined &&
+  found.project === undefined &&
+  found.subscription === undefined &&
+  found.poll === undefined &&
+  found.linked.length === 0
+) {
+  const transcriptEntry = readTranscriptResult(input.transcriptPath, input.stepIdx, toolCallId);
+  if (transcriptEntry !== undefined) walk(transcriptEntry, found);
+}
 
 const failed =
   found.ok === false || (typeof input.error === 'string' && input.error.trim().length > 0);
@@ -217,11 +315,13 @@ if (op === 'upsert_project' && !failed) {
       : typeof toolInput.name === 'string'
         ? toolInput.name
         : undefined;
-  updateState(key, (st) => {
-    if (id !== undefined) st.project_id = id;
-    if (name) st.project_name = name;
-    if (name && id !== undefined && st.subscribed_project_id === id) st.subscribed_project_name = name;
-  });
+  if (id !== undefined) {
+    updateState(key, (st) => {
+      st.project_id = id;
+      if (name) st.project_name = name;
+      if (name && st.subscribed_project_id === id) st.subscribed_project_name = name;
+    });
+  }
 } else if (op === 'subscribe_project' && !failed) {
   const pid =
     typeof found.subscription?.project_id === 'number'
@@ -232,7 +332,7 @@ if (op === 'upsert_project' && !failed) {
   if (pid !== undefined) {
     updateState(key, (st) => {
       st.subscribed_project_id = pid;
-      st.subscribed_project_name = st.project_id === pid || st.project_id === undefined ? st.project_name : undefined;
+      st.subscribed_project_name = st.project_id === pid ? st.project_name : undefined;
     });
   }
 } else if (op === 'poll_subscriptions' && !failed) {
@@ -249,7 +349,7 @@ if (op === 'upsert_project' && !failed) {
     typeof toolInput.target_id === 'number' && (rel === 'implements' || rel === 'blocks')
       ? [toolInput.target_id]
       : [];
-  const targets = wellFormed ? (found.linked.length > 0 ? found.linked : fromInput) : [];
+  const targets = wellFormed ? (found.linked.length > 0 ? found.linked : found.ok === true ? fromInput : []) : [];
   const intentIds = new Set(readIntents(key).map((i) => i.id));
   const covered = targets.filter((t) => intentIds.has(t));
   if (covered.length > 0) {
@@ -259,50 +359,44 @@ if (op === 'upsert_project' && !failed) {
   }
 } else if (op === 'get_record' || op === 'upsert_record') {
   const via = op === 'get_record' ? 'consulted' : 'written';
-  const id = found.id ?? (typeof toolInput.id === 'number' ? toolInput.id : undefined);
+  // Credit needs proof of a save/read: the record ID in the response, not just
+  // the absence of an error flag or an unverified input id.
+  const saved = found.id !== undefined;
+  const id = found.id;
   const kind = found.kind ?? (via === 'written' ? toolInput.kind : undefined);
   const title =
     found.title ??
     (typeof toolInput.title === 'string' ? toolInput.title : id !== undefined ? `record ${id}` : 'untitled');
 
-  if (id !== undefined && !failed && isIntentKind(kind)) {
+  if (saved && id !== undefined && !failed && isIntentKind(kind)) {
     appendIntent(key, { id, kind, title, action: found.action, via });
   }
 
-  if (via === 'written' && !failed) {
-    // Also extract inline links from toolInput when transcript didn't provide per-link results.
-    const inputLinks: number[] = [];
-    if (Array.isArray(toolInput.links)) {
-      for (const link of toolInput.links) {
-        if (!link || typeof link !== 'object') continue;
-        const l = link as Record<string, unknown>;
-        if (
-          typeof l.target_id === 'number' &&
-          (l.relationship === 'implements' || l.relationship === 'blocks') &&
-          (l.target_table === undefined || l.target_table === 'records')
-        ) {
-          inputLinks.push(l.target_id);
-        }
-      }
-    }
-    const allLinked = found.linked.length > 0 ? found.linked : inputLinks;
+  if (via === 'written') {
     const intentIds = new Set(readIntents(key).map((i) => i.id));
-    const covered = allLinked.filter((t) => intentIds.has(t));
+    const covered = saved && !failed ? found.linked.filter((t) => intentIds.has(t)) : [];
 
     updateState(key, (st) => {
       const started = toolCallId ? st.write_started?.[toolCallId] : undefined;
       if (toolCallId && st.write_started) delete st.write_started[toolCallId];
-      if (id !== undefined) st.written_ids = [...new Set([...(st.written_ids ?? []), id])].slice(-200);
-      if (!isIntentKind(kind)) {
-        st.persisted_at = Date.now();
-        if (started !== undefined) coverUntil(st, started);
-        else coverUntil(st, st.persisted_at);
+      if (!saved || failed || id === undefined) return;
 
-        if (id !== undefined && typeof kind === 'string') {
+      st.written_ids = [...new Set([...(st.written_ids ?? []), id])].slice(-200);
+      if (!isIntentKind(kind)) {
+        if (typeof kind === 'string') {
           const rest = (st.outcomes ?? []).filter((o) => o.id !== id);
           st.outcomes = [...rest, { id, kind, title: String(title).slice(0, 160) }].slice(-20);
         }
         if (covered.length > 0) st.reconciled = [...new Set([...(st.reconciled ?? []), ...covered])];
+
+        // Updating a procedure (proc) does not summarize prior code edits:
+        // exclude proc from advancing persisted_at / covered_until so Stop
+        // still prompts for unsaved session work.
+        if (kind !== 'proc') {
+          st.persisted_at = Date.now();
+          if (started !== undefined) coverUntil(st, started);
+          else if (!toolCallId) coverUntil(st, st.persisted_at);
+        }
       }
     });
   }
