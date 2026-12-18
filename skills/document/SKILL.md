@@ -67,13 +67,14 @@ Prefix titles: `BUG:`, `TASK:`, `BLOCKER:`, `ARCH:`, `API:`, `AUTH:`, `DATA:`,
    get `project_id`.
 2. **Evaluate the work** — If trivial, output `Nothing to document.` and stop.
 3. **Search for existing records** — Call `search` with a short description of
-   the work. If an existing record covers it, update that record via
-   `upsert_record` (pass its `id`) rather than creating a duplicate.
-4. **Upsert the record** — Call `upsert_record` with `project_id`, `kind`,
-   `status`, prefixed `title`, searchable `body` (what was done, why, file
-   paths), `session_id` (if supported), and inline `links` (if supported).
-   Link a `work` record as `implements` toward an existing spec/arch intent
-   when one exists.
+   the work (and `include_body: true` when supported). If an existing record
+   covers it, update that record via `upsert_record` (pass its `id`) rather than
+   creating a duplicate.
+4. **Upsert the record** — Call `upsert_record` with `project_id` (or
+   `project_name` when supported), `kind`, `status`, prefixed `title`,
+   searchable `body` (what was done, why, file paths), `session_id` (if
+   supported), and inline `links` (if supported). Link a `work` record as
+   `implements` toward an existing spec/arch intent when one exists.
 5. **Check results** — Verify the record and every inline link result (`created`
    or `existing`). Repair any `error` link with `upsert_link`, never by
    recreating the record.

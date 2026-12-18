@@ -19,7 +19,11 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
 
 2. **Search for relevant context** — Call Reqall `search` with a natural
    language query derived from the user's prompt or task description, passing
-   `project_name` to prioritize results from the current project.
+   `project_name` to prioritize results from the current project. Pass
+   `include_body: true` (when supported by the tool schema) so full record
+   bodies arrive in one call within the server's char budget without extra
+   `get_record` round-trips, and pass `status` (e.g. `status: "open"`) when
+   filtering to active items.
 
 3. **List open records** — Call Reqall `list_records` with `project_id` and
    `status: "open"` to surface active issues, specs, and todos.
@@ -43,8 +47,10 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
    subscriptions — say nothing and continue.
 
 6. **Check impact (if relevant)** — If the task involves changing an existing
-   record or component, call Reqall `impact` to surface downstream records that
-   may be affected. Skip for new work or simple questions.
+   record or component, call Reqall `impact` with `direction: "semantic"` (when
+   supported by the tool schema) to surface downstream implementations
+   (`implemented_by`), tests (`tested_by`), dependents (`blocks`), sub-items
+   (`contains`), and related records. Skip for new work or simple questions.
 
 7. **Present context** — Summarize findings concisely:
    - Relevant records from search
@@ -52,8 +58,8 @@ Identity and Session Attribution rules in `rules/AGENTS.md`.
    - Procedures that cover the task
    - Impact analysis results (if run)
 
-   Call `get_record` for full details on any records that look particularly
-   relevant.
+   Call `get_record` only if a relevant record's body was omitted or marked
+   `body_truncated: true` (or on older servers without `include_body`).
 
 8. **Hand off to intent (if scope is agreed)** — If the task has agreed scope
    — an implementation plan was approved, or the user requested a specific,
