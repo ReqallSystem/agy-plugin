@@ -37,16 +37,18 @@ inflation, which is worse than a missing record.
    `project_id`.
 
 2. **Search first** — Call Reqall `search` with a one-sentence description of
-   the intended change, `project_name` set, and `kind: "spec"` or `"arch"` as
-   appropriate (or omit kind). Call `get_record` on the best hit if the title
-   alone is ambiguous.
+   the intended change, `project_name` set, `include_body: true` (when supported
+   by the tool schema), and `kind: "spec"` or `"arch"` as appropriate (or omit
+   kind). Call `get_record` on the best hit if the body was truncated or absent,
+   or to register an existing spec as consulted intent.
 
 3. **Prefer existing over new**
    - An existing spec/arch already describes this intent → call `get_record` on
      it (required so the tracker registers it as consulted intent for `persist`).
      Then **update it** via `upsert_record` (pass its `id`) only if the agreed
      scope adds something; otherwise leave it as is.
-   - No match → **create one record**:
+   - No match → **create one record** (pass `project_id`, or `project_name` when
+     supported by the tool schema after step 1 ensures the project exists):
      - `kind: "spec"`, `status: "open"` for new or changed behavior. Title
        prefix by area: `SPEC:`, `API:`, `AUTH:`, `DATA:`, `UI:`.
      - `kind: "arch"`, `status: "open"` for a structural decision the work will
@@ -64,8 +66,9 @@ inflation, which is worse than a missing record.
    - new spec is a `parent` of, or `related` to, an existing broader spec
    - new spec `implements` an existing arch decision
    - existing open issue/todo is `related` to the intent it motivated
-   - if the task changes tracked behavior, call `impact` on the existing record
-     and link anything downstream that this work touches as `related`
+   - if the task changes tracked behavior, call `impact` with
+     `direction: "semantic"` (when supported) on the existing record and link
+     anything downstream that this work touches as `related`
 
 5. **Check link results** — Every inline link reports `created`, `existing`, or
    `error`. Repair any `error` with `upsert_link` between the two existing

@@ -27,10 +27,12 @@ preferences/conventions to `.user` and machine-specific config/fixes to the
    trivial or failed commands, no-op edits, routine Git bookkeeping (`git add`/
    `commit`/`push`, `gh pr create`/`merge`), and formatting-only changes —
    output `Nothing to document.` and stop.
-3. Call Reqall `search` with a short description of the work. If an existing
-   record already covers it, update that record via `upsert_record` (pass its
-   `id`) instead of creating a duplicate.
-4. Otherwise create the record: classify kind/status (bug fix → `issue`/`resolved`,
+3. Call Reqall `search` with a short description of the work (and
+   `include_body: true` when supported). If an existing record already covers
+   it, update that record via `upsert_record` (pass its `id`) instead of
+   creating a duplicate.
+4. Otherwise create the record (pass `project_id`, or `project_name` when
+   supported): classify kind/status (bug fix → `issue`/`resolved`,
    new bug → `issue`/`open`, completed task → `todo`/`resolved`, new task →
    `todo`/`open`, architecture decision → `arch`/`resolved`, spec → `spec`/`open`,
    test scenario → `test`/`open`, progress on a larger task → `work`/`active`,

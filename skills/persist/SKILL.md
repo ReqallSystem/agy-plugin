@@ -79,9 +79,10 @@ Prefix titles to aid scanning:
    `id` instead of creating a duplicate.
 
 3. **Create or update records** — For each non-trivial work item, call Reqall
-   `upsert_record` with `project_id`, `kind`, `status`, prefixed `title`,
-   searchable `body`, `session_id` (when supported by schema), and inline
-   `links` (when supported by schema).
+   `upsert_record` with `project_id` (or `project_name` when supported by the
+   tool schema), `kind`, `status`, prefixed `title`, searchable `body`,
+   `session_id` (when supported by schema), and inline `links` (when supported
+   by schema).
 
 4. **Reconcile intent** — The hook message may list "Intent records written
    this session" (spec/arch records created by `intend` or an accepted plan).
@@ -104,7 +105,8 @@ Prefix titles to aid scanning:
    - New task is `related` to or `blocks` an existing record
    - Spec is `parent` of sub-specifications
 
-   Use `search` to find existing records worth linking to.
+   Use `search` (with `include_body: true` when supported) to find existing
+   records worth linking to.
 
 6. **Verify** — Check the record result and every inline link result (`created`
    or `existing` succeed; `error` is partial persistence — repair with
