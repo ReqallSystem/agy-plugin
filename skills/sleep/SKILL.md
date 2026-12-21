@@ -2,7 +2,7 @@
 name: sleep
 description: >-
   Compress Reqall project memory by consolidating, splitting, compacting,
-  skipping, crosslinking, and promoting or discarding work logs. Use ONLY when
+  skipping, crosslinking, and reviewing work logs and dreams. Use ONLY when
   the user explicitly asks to run Reqall SLEEP or compress project memory.
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ the point. Knowledge = decisions, outcomes, constraints, IDs, contracts — not
 session prose.
 
 Ops (fixed names): `consolidate` · `split` · `compact` · `skip` · `crosslink` ·
-`promote` · `discard`
+`promote` · `discard` · `keep_dream`
 
 Rate-limited ~once per 24h per project. **Modest progress is success** — do not
 boil the ocean. Follow the Project Identity and Session Attribution
@@ -35,10 +35,14 @@ rules in `rules/AGENTS.md`.
 | Cross-project pair; superficial token overlap | omit |
 | `work_review`: unique durable information after comparison | **promote** → supported durable kind(s); the work log is deleted |
 | `work_review`: no unique durable information after comparison | **discard** only after preserving useful relationships |
+| `dream_review`: actionable idea worth tracking | **promote** → lasting kind (strip `DREAM:`/`WILD:`; confirm before `spec`/`arch`); dream is deleted |
+| `dream_review`: promising idea not ready for action yet | **keep_dream** → sets `status: active` in place (leaves review queue) |
+| `dream_review`: stale, moot, or already covered | **discard** → deletes the dream |
 | Candidate unclear / not obvious | **omit this pass** (not a full-run refuse) |
 
-`promote` / `discard` apply only to `kind: work`. Never emit `work` from
-consolidate or split.
+`promote` / `discard` apply to `kind: work` and `kind: dream`. `keep_dream`
+applies only to `kind: dream`. Never emit `work` or `dream` from consolidate,
+split, or promote.
 
 ## WORK review policy
 
@@ -69,6 +73,28 @@ If the required reads or operations are unavailable, omit the candidate this pas
    relevant intent with `upsert_link` if needed, then verify. Repair only confirmed
    missing edges. Never replay a destructive batch after an ambiguous response.
 
+## DREAM review policy
+
+If `dream_review` is absent from `sleep_candidates` or `keep_dream` is not
+offered by `sleep_apply`, the server predates dream review: skip this section
+and continue with the rest of SLEEP.
+
+1. Read each dream with `get_record`, inspect its `related` links with
+   `list_links`, and read the linked records before deciding.
+2. **Promote actionable ideas** into lasting kinds (`todo`, `issue`, `info`,
+   `proc`, `test`, or — only with explicit user confirmation — `spec`/`arch`).
+   Strip `DREAM:` / `WILD:` prefixes, use the target kind's standard prefix and
+   not-yet-done status (`open`, or `active` for `info`/`proc`), and drop
+   speculative scaffolding. **Never promote a dream to `spec`
+   or `arch` without explicit user confirmation** — a dream is not an
+   approved requirement or decision.
+3. **Keep promising dreams** with `keep_dream` when an idea is worth revisiting
+   but not ready for action; it marks the dream `active` in place so it leaves
+   the `dream_review` queue.
+4. **Discard stale, moot, or duplicate dreams** with `discard` when already
+   covered or invalidated by current records.
+5. Leave unclear dreams unchanged (omit this pass).
+
 ## Steps
 
 1. **Identify the project** — Preserve an explicit SLEEP target argument or the
@@ -77,28 +103,40 @@ If the required reads or operations are unavailable, omit the candidate this pas
 2. **Candidates** — Call `sleep_candidates` with `project_id`. If rate-limited,
    report next eligible time and stop.
 3. **Summary** — Report counts: consolidate clusters, compact/skip pool, split,
-   crosslink, `work_review`. If empty → `"No eligible candidates this pass."`
-4. **Select ops** — Apply the decision table and WORK review policy above.
-   Prefer obvious wins; small batch is fine. Bodies: terse, non-redundant.
+   crosslink, `work_review`, `dream_review` (when present). If empty →
+   `"No eligible candidates this pass."`
+4. **Select ops** — Apply the decision table, WORK review policy, and DREAM
+   review policy above. Prefer obvious wins; small batch is fine. Bodies: terse,
+   non-redundant.
    - **consolidate** — `kind: "arch"`, `status: "resolved"`; best title; keep
      knowledge from all members; wording is disposable.
    - **compact** — same id; leaner form.
    - **split** — focused sub-records; kind/status fit each topic.
    - **crosslink** — only when useful for discovery.
-   - **promote** — preserve unique durable knowledge and evidence; drop prose.
-   - **discard** — only after the comparison and relationship checks above.
+   - **promote** — preserve unique durable knowledge and evidence (or an
+     actionable dream idea, stripping `DREAM:`/`WILD:`); drop prose. Confirm
+     before promoting a dream to `spec` or `arch`.
+   - **keep_dream** — mark a promising dream `active` in place so it leaves
+     future `dream_review` passes.
+   - **discard** — for `work`, only after the comparison and relationship checks
+     above; for `dream`, when stale, moot, or already covered.
 5. **Apply** — One `sleep_apply` call with the batch (and `session_id` if
-   supported by schema). No per-op confirmation.
+   supported by schema). No per-op confirmation, except before promoting a
+   dream to `spec` or `arch`.
 6. **Verify** — Inspect every apply result for partial failures; never retry a
    destructive batch after an ambiguous response.
 7. **Report** — consolidated / compacted / split / crosslinked / skipped /
-   promoted / discarded / errors. If candidates were capped, note to run again
-   later.
+   promoted / kept_dreams / discarded / errors. If candidates were capped, note
+   to run again later.
 
 ## Rules
 
-- Knowledge ≠ wording. Prose is disposable; durable facts are not.
+- Knowledge ≠ wording. Prose is disposable; durable facts are not; dreams are
+  not yet knowledge.
 - **consolidate** always deletes sources; **promote** and **discard** delete
-  the work log. Do not keep originals.
-- Do not ask whether rewrite/delete is OK — the user explicitly ran SLEEP.
+  the source work log or dream; **keep_dream** keeps the dream as `active`. Do
+  not keep originals on consolidate/promote/discard.
+- Do not ask whether rewrite/delete is OK — the user explicitly ran SLEEP —
+  except before promoting a dream to `spec` or `arch`, which requires
+  confirmation.
 - Unclear candidate → omit; do not invent merges or splits.

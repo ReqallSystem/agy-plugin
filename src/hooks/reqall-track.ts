@@ -13,8 +13,9 @@
  * (preferred, untruncated) / `transcript.jsonl`.
  *
  * Credits a save only when a record ID is actually proven by the response
- * (`found.id !== undefined`), and excludes `proc` writes from covering prior
- * session activity so fixing a procedure never masks unsaved code edits.
+ * (`found.id !== undefined`), excludes `proc` writes from covering prior
+ * session activity so fixing a procedure never masks unsaved code edits, and
+ * excludes speculative `dream` writes from both outcomes and activity coverage.
  */
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import {
@@ -382,7 +383,10 @@ if (op === 'upsert_project' && !failed) {
       if (!saved || failed || id === undefined) return;
 
       st.written_ids = [...new Set([...(st.written_ids ?? []), id])].slice(-200);
-      if (!isIntentKind(kind)) {
+      // Speculative dream writes do not summarize session code work: keep them
+      // in written_ids, but exclude them from outcomes, reconciliation, and
+      // activity coverage.
+      if (!isIntentKind(kind) && kind !== 'dream') {
         if (typeof kind === 'string') {
           const rest = (st.outcomes ?? []).filter((o) => o.id !== id);
           st.outcomes = [...rest, { id, kind, title: String(title).slice(0, 160) }].slice(-20);

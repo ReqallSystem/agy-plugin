@@ -54,7 +54,7 @@ This plugin is built specifically around Antigravity's customization architectur
 - **Two-Stage `PostToolUse` → `PostInvocation` Nudges**: Antigravity's `PostToolUse` hook is side-effect-only for context injection, while `PostInvocation` supports `injectSteps`. `post-tool.js` records activity and queues throttled documenter or plan-artifact nudges in `PLUGIN_DATA`, and `post-invocation.js` injects them cleanly via `injectSteps`.
 - **Turn-Gated `PreInvocation`**: Antigravity fires `PreInvocation` before *every* model call in a turn (`invocationNum: 0, 1, 2...`). `pre-invocation.js` short-circuits immediately when `invocationNum > 0` so project-hint extraction, intent nudges, and subscription polling run once per user message with zero overhead on tool-call rounds.
 - **Plan Artifact Detection**: Detects `implementation_plan.md` writes inside `artifactDirectoryPath` and queues an unthrottled `intend` reminder once the plan is approved.
-- **Dual MCP Tool Tracking**: `reqall-track.js` matches both Antigravity's lazy-loaded `call_mcp_tool` and eager `mcp_<server>_<tool>` naming conventions, and recovers server-assigned record IDs and inline link results from the hook `result` payload or the matching `step_index` entry in `transcript_full.jsonl` / `transcript.jsonl` (requiring a verified record ID before crediting a save, and excluding `proc` edits from covering prior code activity).
+- **Dual MCP Tool Tracking**: `reqall-track.js` matches both Antigravity's lazy-loaded `call_mcp_tool` and eager `mcp_<server>_<tool>` naming conventions, and recovers server-assigned record IDs and inline link results from the hook `result` payload or the matching `step_index` entry in `transcript_full.jsonl` / `transcript.jsonl` (requiring a verified record ID before crediting a save, and excluding `proc` and speculative `dream` writes from covering prior code activity).
 - **Termination-Aware `Stop` Continuation**: Uses Antigravity's `continuationActive` flag and `{"decision": "continue", "reason": "..."}` contract, and only holds turns ending with `terminationReason: "NO_TOOL_CALL"` (never interrupting `USER_CANCELED`, `ERROR`, or budget/invocation limits).
 - **Lightweight Documenter Subagent**: `agents/reqall-documenter.md` is designed to be launched via `invoke_subagent` with `Model: "flash"` for fast, low-cost incremental documentation.
 - **Automatic `PLUGIN_DATA` Hygiene**: Since Antigravity has no `SessionEnd` event, `SessionStart` prunes state files older than 7 days automatically.
@@ -80,13 +80,13 @@ All hooks are dependency-free Node scripts (`dist/src/hooks/*.js`) using Antigra
 | Component | Guarantee |
 |-----------|-----------|
 | `SessionStart`, `PreInvocation`, `PostInvocation`, `rules/AGENTS.md` | Advisory: inject instructions and standing rules the model is expected to follow. None can call Reqall on the model's behalf, except `PreInvocation` subscription polling when `REQALL_API_KEY` is set |
-| `PostToolUse` (`post-tool.js`, `reqall-track.js`), `PreToolUse` (`reqall-track.js`) | Observational and side-effect only: classify activity, queue nudges, and track written/consulted intents, outcomes, and links when verified from the hook `result` payload or `transcript_full.jsonl`/`transcript.jsonl` (`step_index`). Saves without a verified record ID are not credited, and `proc` updates do not cover prior activity |
+| `PostToolUse` (`post-tool.js`, `reqall-track.js`), `PreToolUse` (`reqall-track.js`) | Observational and side-effect only: classify activity, queue nudges, and track written/consulted intents, outcomes, and links when verified from the hook `result` payload or `transcript_full.jsonl`/`transcript.jsonl` (`step_index`). Saves without a verified record ID are not credited, and `proc` and `dream` writes do not cover prior activity |
 | `Stop` | The only hook that can hold a turn (`decision: "continue"`). Holds once when work is owed (throttled to once per `REQALL_PERSIST_INTERVAL_MIN`, default 30 min) or when a tracked written intent is unlinked, and once more on `continuationActive: true` if a tracked written intent remains unlinked. The activity marker clears after the verification pass so "Nothing to persist." does not loop; only unlinked written intents carry over to a subsequent `Stop` |
 | All hooks | Fail open. A hook error never blocks the agent and never claims persistence happened |
 
-### Feature List v3 Coverage
+### Feature List v4 Coverage
 
-Targets the [Reqall plugin feature list v3](https://github.com/ReqallSystem/plugins/blob/main/doc/FEATURES.md):
+Targets the [Reqall plugin feature list v4](https://github.com/ReqallSystem/plugins/blob/main/doc/FEATURES.md):
 
 | Feature | Status | Notes / gaps |
 |---------|--------|--------------|
@@ -99,15 +99,16 @@ Targets the [Reqall plugin feature list v3](https://github.com/ReqallSystem/plug
 | F7 Notes during work | Yes | `PostToolUse` → `PostInvocation` queues throttled `reqall-documenter` subagent nudges. |
 | F8 Save at the end | Yes | `Stop` holds normal turn completion (`NO_TOOL_CALL`) for `persist`, including saving/correcting/retiring `proc` procedures. |
 | F9 Reconcile against intent | Partly | `reqall-track.js` verifies written intents and `implements`/`blocks` links from hook `result` or flushed `transcript_full.jsonl`/`transcript.jsonl` (`step_index`) and `Stop` re-holds once; if the host neither passes `result` nor flushes the transcript before `PostToolUse`, reconciliation falls back to instructions. |
-| F10 Know what is unsaved | Partly | Tracks mutating activity and credits only verified non-`proc` saves (`found.id`) and clean documenter runs; `Stop` holds are throttled (`REQALL_PERSIST_INTERVAL_MIN`, default 30m) and clear the activity marker after the verification pass (only unlinked intents carry over). |
+| F10 Know what is unsaved | Partly | Tracks mutating activity and credits only verified non-`proc`/non-`dream` saves (`found.id`) and clean documenter runs; `Stop` holds are throttled (`REQALL_PERSIST_INTERVAL_MIN`, default 30m) and clear the activity marker after the verification pass (only unlinked intents carry over). |
 | F11 Tell work from noise | Yes | Ignores read-only commands and successful Git bookkeeping (`git add`/`commit`/`push`/`fetch`/`pull`, `gh pr create`/`merge`); failed commands count. |
 | F12 Survive context loss | No | Antigravity does not currently expose a `PreCompact` lifecycle hook. |
 | F13 Delegated agents | Partly | `reqall-documenter` gets project/attribution bindings and its completion is checked; other subagent runs mark activity for root persistence, though Antigravity has no `SubagentStart` hook to inject bindings into arbitrary subagents. |
 | F14 Updates from elsewhere | Yes | `PreInvocation` polls directly with `REQALL_API_KEY` or instructs `poll_subscriptions` in OAuth mode, suppressing only own-session (`agy:<conversationId>`) writes. |
 | F15 Triage | Yes | `triage` skill. |
 | F16 Review | Yes | `review` skill. |
-| F17 Sleep | Yes | `sleep` skill (`disable-model-invocation: true`, canonical WORK review policy). |
+| F17 Sleep | Yes | `sleep` skill (`disable-model-invocation: true`, canonical WORK review policy and DREAM review policy). |
 | F18 Check | Yes | `check` skill (`disable-model-invocation: true`, uses `check_project`, stops cleanly on older servers). |
+| F19 Dream | Yes | `dream` skill (`disable-model-invocation: true`, uses `dream_sample`, stops cleanly on older servers). |
 
 ### Tools that answer a whole question
 
@@ -135,7 +136,8 @@ skill still uses `search` and `impact`.
 - `review` — Interactive review and triage of open records
 - `check` — Find specs with no linked implementation or test, work that implements nothing, and open specs that look finished; propose fixes the evidence supports and apply the ones the user agrees to (`disable-model-invocation: true`; needs a server that offers `check_project`)
 - `triage` — Interactively classify incoming bugs/requests and create prioritized records
-- `sleep` — Compress project memory: consolidate, split, compact, skip, crosslink, and promote/discard work logs (`disable-model-invocation: true`)
+- `sleep` — Compress project memory: consolidate, split, compact, skip, crosslink, and review work logs and dreams (`disable-model-invocation: true`)
+- `dream` — Sample a diverse cross-section of project memory and generate practical improvements, counterfactuals (`DREAM:`), and speculative leaps (`WILD:`) saved as `dream` records when writable (`disable-model-invocation: true`; needs a server that offers `dream_sample`)
 
 ### Agents (`agents/`)
 

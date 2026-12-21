@@ -557,6 +557,80 @@ describe('Reqall Antigravity Hooks', () => {
     assert.match(skill, /\| `spec` \| never/);
   });
 
+  it('dream writes stay in written_ids without covering prior code edits or entering outcomes', () => {
+    const env = { PLUGIN_DATA: dataDir, REQALL_PERSIST_INTERVAL_MIN: '0' };
+    runHook(
+      'post-tool.js',
+      {
+        conversationId: 'conv-dream',
+        cwd: workDir,
+        toolCall: { name: 'edit_file', args: { Path: join(workDir, 'src/a.ts') } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-dream',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'd-1', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'dream', title: 'DREAM: test' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-dream',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'd-1', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'upsert_record', arguments: { kind: 'dream', title: 'DREAM: test' } } },
+        result:
+          'Created [dream] #99 DREAM: test (status: open)\n' +
+          JSON.stringify({ ok: true, data: { action: 'created', record: { id: 99, kind: 'dream', title: 'DREAM: test' } } }),
+      },
+      env,
+    );
+    const state = JSON.parse(readFileSync(join(dataDir, 'state-conv-dream'), 'utf-8'));
+    assert.deepEqual(state.written_ids, [99]);
+    assert.equal(state.outcomes, undefined);
+    assert.equal(state.persisted_at, undefined);
+    assert.equal(state.covered_until, undefined);
+    const stop = runHook(
+      'stop.js',
+      {
+        conversationId: 'conv-dream',
+        cwd: workDir,
+        terminationReason: 'NO_TOOL_CALL',
+        continuationActive: false,
+      },
+      env,
+    );
+    assert.equal(stop.decision, 'continue', 'dream writes must not mask unsaved code edits');
+  });
+
+  it('dream skill and sleep dream review policy meet contract', () => {
+    const dream = readFileSync(join(ROOT, 'skills', 'dream', 'SKILL.md'), 'utf-8');
+    const frontmatter = dream.split('---', 3)[1];
+    assert.match(frontmatter, /^name: dream$/m);
+    assert.match(frontmatter, /^disable-model-invocation: true$/m);
+    assert.match(dream, /If `dream_sample` is not\s+offered, the server is older: say so and stop/);
+    assert.match(dream, /body_truncated: true/);
+    assert.match(dream, /duplicate_candidate/);
+    assert.match(dream, /project\.can_write/);
+    assert.match(dream, /relationship: "related"/);
+    assert.match(dream, /session_id="agy:<conversationId>"/);
+
+    const sleep = readFileSync(join(ROOT, 'skills', 'sleep', 'SKILL.md'), 'utf-8');
+    assert.match(sleep, /## DREAM review policy/);
+    assert.match(sleep, /\bkeep_dream\b/);
+    assert.match(sleep, /\bdream_review\b/);
+    assert.match(sleep, /Never promote a dream to `spec`[\s\S]*or `arch` without explicit user confirmation/);
+
+    const rules = readFileSync(join(ROOT, 'rules', 'AGENTS.md'), 'utf-8');
+    assert.match(rules, /include_dreams: true/);
+  });
+
   it('manifest, package.json, and package-lock.json versions stay in sync', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
     const manifest = JSON.parse(readFileSync(join(ROOT, 'plugin.json'), 'utf-8'));
