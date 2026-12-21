@@ -36,19 +36,21 @@ inflation, which is worse than a missing record.
    explicit argument. Call Reqall `upsert_project` with that exact name to get
    `project_id`.
 
-2. **Search first** — Call Reqall `search` with a one-sentence description of
-   the intended change, `project_name` set, `include_body: true` (when supported
-   by the tool schema), and `kind: "spec"` or `"arch"` as appropriate (or omit
-   kind). Call `get_record` on the best hit if the body was truncated or absent,
-   or to register an existing spec as consulted intent.
+2. **Search first** — Call Reqall `recall` (when offered; otherwise `search`
+   with `include_body: true` when supported) with a one-sentence description of
+   the intended change, `project_name` set, and `kind: "spec"` or `"arch"` as
+   appropriate (or omit kind). Call `get_record` on the best hit if the body
+   was truncated or absent, or to register an existing spec as consulted intent.
 
 3. **Prefer existing over new**
    - An existing spec/arch already describes this intent → call `get_record` on
      it (required so the tracker registers it as consulted intent for `persist`).
-     Then **update it** via `upsert_record` (pass its `id`) only if the agreed
-     scope adds something; otherwise leave it as is.
-   - No match → **create one record** (pass `project_id`, or `project_name` when
-     supported by the tool schema after step 1 ensures the project exists):
+     Then **update it** via `remember` (when offered; otherwise `upsert_record`,
+     passing its `id`) only if the agreed scope adds something; otherwise leave
+     it as is.
+   - No match → **create one record** via `remember` (when offered; otherwise
+     `upsert_record`, passing `project_name` or `project_id` after step 1
+     ensures the project exists):
      - `kind: "spec"`, `status: "open"` for new or changed behavior. Title
        prefix by area: `SPEC:`, `API:`, `AUTH:`, `DATA:`, `UI:`.
      - `kind: "arch"`, `status: "open"` for a structural decision the work will
@@ -58,29 +60,32 @@ inflation, which is worse than a missing record.
        explicit non-goals. Write for future semantic search, not for this
        session. Reference any issue or ticket number.
      - `links`: pass relationships from step 4 **inline on this same call**
-       when the tool schema offers `links`. Fall back to `upsert_link` only
-       when the schema lacks `links` or when linking two existing records.
+       (`remember` also accepts semantic/inverse labels like `implemented_by`,
+       `tested_by`, `blocked_by`, `contains`, `part_of`). Fall back to
+       `upsert_link` only when the schema lacks `links` or when linking two
+       existing records.
 
 4. **Link** — For each related record found in step 2 (inline via `links` where
    possible, else `upsert_link`):
    - new spec is a `parent` of, or `related` to, an existing broader spec
    - new spec `implements` an existing arch decision
    - existing open issue/todo is `related` to the intent it motivated
-   - if the task changes tracked behavior, call `impact` with
-     `direction: "semantic"` (when supported) on the existing record and link
-     anything downstream that this work touches as `related`
+   - if the task changes tracked behavior, call `implications` (when offered;
+     otherwise `impact` with `direction: "semantic"` when supported) on the
+     existing record and link anything downstream that this work touches as
+     `related`
 
 5. **Check link results** — Every inline link reports `created`, `existing`, or
-   `error`. Repair any `error` with `upsert_link` between the two existing
-   records; never re-upsert the spec without its `id`. Confirm with `list_links`
-   when ambiguous.
+   `error`. Repair any `error` with `reconcile` or `upsert_link` between the
+   two existing records; never re-upsert the spec without its `id`. Confirm
+   with `list_links` when ambiguous.
 
 6. **Report in one line** — `"Intent: #<id> <kind> <title> (created|updated|existing), linked to #a, #b."` Then start the work.
 
 ## Do Not
 
 - Make a separate `upsert_link` call for a link you could pass inline on
-  `upsert_record`.
+  `remember` / `upsert_record`.
 - Create a record for work without agreed scope yet — ask, or wait for the plan
   to be approved.
 - Create more than one spec/arch per task. Sub-scopes belong in the body.

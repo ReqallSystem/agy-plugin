@@ -38,6 +38,8 @@ import {
 
 const TRACKED_OPS = new Set([
   'upsert_record',
+  'remember',
+  'reconcile',
   'get_record',
   'upsert_link',
   'upsert_project',
@@ -75,7 +77,7 @@ function resolveMcpCall(name: string | undefined, args: Record<string, unknown> 
     if (server && !server.includes('reqall')) return undefined;
     return { op: tool, args: asObject(a.arguments ?? a.Arguments ?? a.args) };
   }
-  const match = /^mcp_+([A-Za-z0-9_-]+?)_+(upsert_record|get_record|upsert_link|upsert_project|subscribe_project|poll_subscriptions)$/.exec(
+  const match = /^mcp_+([A-Za-z0-9_-]+?)_+(upsert_record|remember|reconcile|get_record|upsert_link|upsert_project|subscribe_project|poll_subscriptions)$/.exec(
     name,
   );
   if (!match) return undefined;
@@ -271,7 +273,7 @@ if (input.hookEventName === 'PreToolUse') {
     });
   } else {
     const mcp = resolveMcpCall(toolName, input.toolCall?.args);
-    if (mcp?.op === 'upsert_record' && toolCallId) {
+    if ((mcp?.op === 'upsert_record' || mcp?.op === 'remember') && toolCallId) {
       updateState(key, (st) => {
         const kept = Object.entries(st.write_started ?? {}).slice(-49);
         st.write_started = Object.fromEntries([...kept, [toolCallId, Date.now()]]);
@@ -358,7 +360,15 @@ if (op === 'upsert_project' && !failed) {
       st.reconciled = [...new Set([...(st.reconciled ?? []), ...covered])];
     });
   }
-} else if (op === 'get_record' || op === 'upsert_record') {
+} else if (op === 'reconcile' && !failed) {
+  const intentIds = new Set(readIntents(key).map((i) => i.id));
+  const covered = found.linked.filter((t) => intentIds.has(t));
+  if (covered.length > 0) {
+    updateState(key, (st) => {
+      st.reconciled = [...new Set([...(st.reconciled ?? []), ...covered])];
+    });
+  }
+} else if (op === 'get_record' || op === 'upsert_record' || op === 'remember') {
   const via = op === 'get_record' ? 'consulted' : 'written';
   // Credit needs proof of a save/read: the record ID in the response, not just
   // the absence of an error flag or an unverified input id.

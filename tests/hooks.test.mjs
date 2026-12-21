@@ -541,7 +541,7 @@ describe('Reqall Antigravity Hooks', () => {
     assert.match(frontmatter, /^name: check$/m);
     assert.match(frontmatter, /^disable-model-invocation: true$/m);
     assert.match(frontmatter, /ONLY when the user explicitly asks/i);
-    assert.match(skill, /If `check_project` is not offered, the server\s+is older: say so and stop/);
+    assert.match(skill, /If neither `reconcile` nor `check_project` is\s+offered, the server is older: say so and stop/);
     assert.match(skill, /ask once before writing/);
     assert.match(skill, /Do not add a link to make the check pass/);
     assert.match(skill, /Do not move private evidence into a wider audience/);
@@ -629,6 +629,115 @@ describe('Reqall Antigravity Hooks', () => {
 
     const rules = readFileSync(join(ROOT, 'rules', 'AGENTS.md'), 'utf-8');
     assert.match(rules, /include_dreams: true/);
+  });
+
+  it('reqall-track tracks remember writes and reconcile links identically to upsert_record and upsert_link', () => {
+    const env = { PLUGIN_DATA: dataDir, REQALL_PROJECT_NAME: 'acme/intent-tools' };
+
+    // Record a substantive edit so Stop requires persistence.
+    runHook(
+      'post-tool.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'e-1', name: 'edit_file', args: { Path: '/tmp/a.ts' } },
+      },
+      env,
+    );
+
+    // Create a spec via `remember` (PreToolUse + PostToolUse).
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'r-spec', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'remember', arguments: { kind: 'spec', title: 'SPEC: Widget' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'r-spec', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'remember', arguments: { kind: 'spec', title: 'SPEC: Widget' } } },
+        result:
+          'Created [spec] #501 SPEC: Widget (status: open)\n' +
+          JSON.stringify({ ok: true, data: { action: 'created', record: { id: 501, kind: 'spec', title: 'SPEC: Widget' } } }),
+      },
+      env,
+    );
+
+    // Save work via `remember` (without inline link yet).
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PreToolUse',
+        toolCall: { id: 'r-work', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'remember', arguments: { kind: 'work', title: 'WORK: Built widget' } } },
+      },
+      env,
+    );
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'r-work', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'remember', arguments: { kind: 'work', title: 'WORK: Built widget' } } },
+        result:
+          'Created [work] #502 WORK: Built widget (status: resolved)\n' +
+          JSON.stringify({ ok: true, data: { action: 'created', record: { id: 502, kind: 'work', title: 'WORK: Built widget' } } }),
+      },
+      env,
+    );
+
+    // Reconcile the work -> spec link via `reconcile`.
+    runHook(
+      'reqall-track.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        hookEventName: 'PostToolUse',
+        toolCall: { id: 'rec-1', name: 'call_mcp_tool', args: { serverName: 'reqall', toolName: 'reconcile', arguments: { project_name: 'acme/intent-tools' } } },
+        result:
+          'Links: 1 created, 0 existing, 0 failed.\n' +
+          JSON.stringify({
+            ok: true,
+            data: {
+              project: { id: 1, name: 'acme/intent-tools' },
+              links_applied: [
+                { source_id: 502, source_table: 'records', target_id: 501, target_table: 'records', relationship: 'implements', action: 'created' },
+              ],
+              rules: [],
+              limit: 20,
+              offset: 0,
+            },
+          }),
+      },
+      env,
+    );
+
+    const state = JSON.parse(readFileSync(join(dataDir, 'state-conv-intent'), 'utf-8'));
+    assert.deepEqual(state.written_ids, [501, 502]);
+    assert.deepEqual(state.reconciled, [501]);
+    assert.ok(typeof state.persisted_at === 'number');
+
+    const stop = runHook(
+      'stop.js',
+      {
+        conversationId: 'conv-intent',
+        cwd: workDir,
+        terminationReason: 'NO_TOOL_CALL',
+        continuationActive: false,
+      },
+      env,
+    );
+    assert.deepEqual(stop, {}, 'Stop should allow termination after remember + reconcile covered edit and intent');
   });
 
   it('manifest, package.json, and package-lock.json versions stay in sync', () => {

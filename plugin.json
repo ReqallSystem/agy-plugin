@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "reqall",
   "displayName": "Reqall",
-  "version": "2026.12.6",
+  "version": "2026.12.7",
   "description": "Persistent semantic memory for Antigravity agents — automatically gleans project context, records agreed intent, documents work incrementally, persists and reconciles session outcomes, and surfaces memory updates from other sessions.",
   "author": {
     "name": "ReqallSystem",

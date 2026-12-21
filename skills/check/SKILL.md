@@ -21,9 +21,9 @@ link is added. **A pass means someone linked the records.** It does not mean
 the implementation is correct or complete, or that a test was run and passed.
 
 Follow the Project Identity, Session Attribution
-(`session_id="agy:<conversationId>"` on `upsert_record`, `upsert_link`, and
-`delete_link` when supported by schema), Automatic Redaction, and Duplicate
-Check rules in `rules/AGENTS.md`.
+(`session_id="agy:<conversationId>"` on `remember`, `reconcile`,
+`upsert_record`, `upsert_link`, and `delete_link` when supported by schema),
+Automatic Redaction, and Duplicate Check rules in `rules/AGENTS.md`.
 
 ## What counts as evidence
 
@@ -47,19 +47,21 @@ Specs that are `resolved` or `active` are checked. A cancelled spec is
 ## Steps
 
 1. **Identify the project** — Preserve an explicit project argument or the
-   authoritative hook binding. Call Reqall `upsert_project` with that exact
-   name to get the `project_id`. If `check_project` is not offered, the server
-   is older: say so and stop. Do not rebuild the check from `list_records` and
-   `list_links`.
+   authoritative hook binding. If neither `reconcile` nor `check_project` is
+   offered, the server is older: say so and stop. Do not rebuild the check from
+   `list_records` and `list_links`. Call `upsert_project` only if an older
+   server requires `project_id`.
 
-2. **Run the check** — Call Reqall `check_project` with the `project_id`. If
-   the user named a rule (`spec_implemented`, `spec_tested`, `spec_unblocked`,
-   `work_implements`, `spec_open_implemented`), pass it as `rule`. Show the
-   counts per rule. Results cover only records you can read, so another reader
-   of a shared project may see different gaps. If you know the user cannot
-   write to the project (it is shared as view-only, it is someone else's public
-   project, or there is no active plan), report the findings and stop here. If
-   a write is refused for that reason later, stop and report; do not retry.
+2. **Run the check** — Call Reqall `reconcile` with `project_name` (omitting
+   `links` and `status_updates` for a read-only audit; fall back to
+   `check_project` on older servers). If the user named a rule
+   (`spec_implemented`, `spec_tested`, `spec_unblocked`, `work_implements`,
+   `spec_open_implemented`), pass it as `rule`. Show the counts per rule.
+   Results cover only records you can read, so another reader of a shared
+   project may see different gaps. If you know the user cannot write to the
+   project (it is shared as view-only, it is someone else's public project, or
+   there is no active plan), report the findings and stop here. If a write is
+   refused for that reason later, stop and report; do not retry.
 
 3. **Group the findings by record** — One spec can appear under several rules.
    Take up to 10 records, `should` rules before `info` rules, and say how many
@@ -92,19 +94,22 @@ Specs that are `resolved` or `active` are checked. A cancelled spec is
    Apply only what the user agrees to. A declined proposal is left alone and
    reported as declined.
 
-7. **Write, then check every result** — `upsert_record` with inline `links` for
-   a new record; `upsert_link` between two records that already exist;
-   `delete_link` only for a `blocks` link the user agreed to replace. Pass
-   `session_id="agy:<conversationId>"` when the tool schema lists it. A create
-   can come back as a duplicate candidate (see Duplicate check in
-   `rules/AGENTS.md`), and a saved record can have a failed link: every inline
-   link reports `created`, `existing` or `error`. Repair an `error` with
-   `upsert_link`, never by creating the record again. Fix or report each one;
-   never assume.
+7. **Write, then check every result** — Use `remember` (or `upsert_record`)
+   with inline `links` for new records; use `reconcile` (passing confirmed
+   `links` and `status_updates`) to connect existing records, update statuses,
+   and re-check the project in one call (falling back to `upsert_link` and
+   `upsert_record` on older servers); `delete_link` only for a `blocks` link
+   the user agreed to replace. Pass `session_id="agy:<conversationId>"` when
+   the tool schema lists it. A create can come back as a duplicate candidate
+   (see Duplicate check in `rules/AGENTS.md`), and a saved record or reconcile
+   batch can have a failed link: every link reports `created`, `existing` or
+   `error`. Repair an `error` with `reconcile` or `upsert_link`, never by
+   creating the record again. Fix or report each one; never assume.
 
-8. **Run `check_project` again** — Report before and after per rule, naming
-   every link added, every record created or changed, and everything that was
-   declined, skipped as tracked, or failed.
+8. **Report before and after** — Compare the post-reconciliation rule counts
+   (from `reconcile`, or a follow-up `check_project` if new records were
+   created after `reconcile`), naming every link added, every record created
+   or changed, and everything that was declined, skipped as tracked, or failed.
 
 ## Guardrails
 

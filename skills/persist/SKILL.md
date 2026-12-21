@@ -79,10 +79,11 @@ Prefix titles to aid scanning:
    `id` instead of creating a duplicate.
 
 3. **Create or update records** — For each non-trivial work item, call Reqall
-   `upsert_record` with `project_id` (or `project_name` when supported by the
-   tool schema), `kind`, `status`, prefixed `title`, searchable `body`,
+   `remember` (when offered; otherwise `upsert_record`) with `project_name` or
+   `project_id`, `kind`, `status`, prefixed `title`, searchable `body`,
    `session_id` (when supported by schema), and inline `links` (when supported
-   by schema).
+   by schema; `remember` also accepts semantic/inverse labels such as
+   `implemented_by`, `tested_by`, `blocked_by`, `contains`, `part_of`).
 
 4. **Reconcile intent** — The hook message may list "Intent records written
    this session" (spec/arch records created by `intend` or an accepted plan).
@@ -91,28 +92,34 @@ Prefix titles to aid scanning:
      resolved as a substitute for the `implements` link — the `Stop` hook
      verifies the link, not the status.
    - **Fulfilled** → the `work` record `implements` the intent record (inline
-     `links` on its upsert, or `upsert_link`), with `status: "resolved"`.
+     `links` on `remember`/`upsert_record`, or via `reconcile`/`upsert_link`),
+     with `status: "resolved"`.
    - **Partly or not fulfilled** → create a `todo`/`open` naming the gap with
      an inline link that `blocks` the intent record. Keep the `work` record
      `active`.
    - **Superseded** → update the intent record's body to the approach actually
      taken and note the change in the `work` record.
+   - When connecting already-existing records or closing out fulfilled specs
+     at the end of the session, prefer `reconcile` (when offered) to apply
+     `links` and `status_updates` and check project link rules in one call;
+     fall back to `upsert_link` / `upsert_record` on older servers.
 
-5. **Create additional links** — Pass inline via `links` on the record's own
-   upsert, or use `upsert_link` between two already-existing records:
+5. **Create additional links** — Pass inline via `links` on `remember` /
+   `upsert_record`, or use `reconcile` (or `upsert_link` on older servers)
+   between two already-existing records:
    - Bug fix `implements` a spec
    - Test `tests` an architecture decision
    - New task is `related` to or `blocks` an existing record
    - Spec is `parent` of sub-specifications
 
-   Use `search` (with `include_body: true` when supported) to find existing
+   Use `recall` (or `search` with `include_body: true`) to find existing
    records worth linking to.
 
 6. **Verify** — Check the record result and every inline link result (`created`
    or `existing` succeed; `error` is partial persistence — repair with
-   `upsert_link`, never recreate the record). Call `list_records` with
-   `project_id` (and `list_links` if any link result was ambiguous) to confirm
-   nothing was missed.
+   `reconcile` or `upsert_link`, never recreate the record). Call `list_records`
+   with `project_id` (and `list_links` if any link result was ambiguous) to
+   confirm nothing was missed.
 
 7. **Summarize** — Tell the user what was persisted: records created/updated,
    links established, and intent fulfilled or blocked.

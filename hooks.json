@@ -29,7 +29,7 @@
   "reqall-tracker": {
     "PreToolUse": [
       {
-        "matcher": "call_mcp_tool|mcp_.*upsert_record|invoke_subagent",
+        "matcher": "call_mcp_tool|mcp_.*(upsert_record|remember)|invoke_subagent",
         "hooks": [
           {
             "type": "command",
@@ -41,7 +41,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "call_mcp_tool|mcp_.*(upsert_record|get_record|upsert_link|upsert_project|subscribe_project|poll_subscriptions)",
+        "matcher": "call_mcp_tool|mcp_.*(upsert_record|remember|reconcile|get_record|upsert_link|upsert_project|subscribe_project|poll_subscriptions)",
         "hooks": [
           {
             "type": "command",

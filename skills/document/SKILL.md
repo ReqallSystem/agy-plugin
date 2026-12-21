@@ -66,18 +66,20 @@ Prefix titles: `BUG:`, `TASK:`, `BLOCKER:`, `ARCH:`, `API:`, `AUTH:`, `DATA:`,
    repo-anchored work to the provided `project_name`. Call `upsert_project` to
    get `project_id`.
 2. **Evaluate the work** — If trivial, output `Nothing to document.` and stop.
-3. **Search for existing records** — Call `search` with a short description of
-   the work (and `include_body: true` when supported). If an existing record
-   covers it, update that record via `upsert_record` (pass its `id`) rather than
-   creating a duplicate.
-4. **Upsert the record** — Call `upsert_record` with `project_id` (or
-   `project_name` when supported), `kind`, `status`, prefixed `title`,
-   searchable `body` (what was done, why, file paths), `session_id` (if
-   supported), and inline `links` (if supported). Link a `work` record as
-   `implements` toward an existing spec/arch intent when one exists.
+3. **Search for existing records** — Call `recall` (when offered; otherwise
+   `search` with `include_body: true` when supported) with a short description
+   of the work. If an existing record covers it, update that record via
+   `remember` (when offered; otherwise `upsert_record`, passing its `id`)
+   rather than creating a duplicate.
+4. **Persist the record** — Call `remember` (when offered; otherwise
+   `upsert_record`) with `project_name` or `project_id`, `kind`, `status`,
+   prefixed `title`, searchable `body` (what was done, why, file paths),
+   `session_id` (if supported), and inline `links` (if supported). Link a
+   `work` record as `implements` toward an existing spec/arch intent when one
+   exists.
 5. **Check results** — Verify the record and every inline link result (`created`
-   or `existing`). Repair any `error` link with `upsert_link`, never by
-   recreating the record.
+   or `existing`). Repair any `error` link with `reconcile` or `upsert_link`,
+   never by recreating the record.
 6. **Summarize** — Output one line per saved record:
    `Documented: #<id> <kind> "<title>" (created|updated)`
    (or `Nothing to document.` if skipped, or `Incomplete: <what is missing>` if
