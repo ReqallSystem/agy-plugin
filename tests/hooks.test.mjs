@@ -54,6 +54,10 @@ describe('Reqall Antigravity Hooks', () => {
     assert.match(msg, /session_id="agy:conv-123"/);
     assert.match(msg, /subscribe_project/);
     assert.match(msg, /procedures \(kind=proc\)/);
+    // The whole-question tools are named with their older-server fallbacks.
+    assert.match(msg, /recall when the server offers it; otherwise search/);
+    assert.match(msg, /unfinished when the server offers it; otherwise open records/);
+    assert.match(msg, /implications when the server offers it; otherwise impact/);
   });
 
   it('PreInvocation gates on invocationNum === 0 and remembers project_name hint', () => {

@@ -109,6 +109,23 @@ Targets the [Reqall plugin feature list v3](https://github.com/ReqallSystem/plug
 | F17 Sleep | Yes | `sleep` skill (`disable-model-invocation: true`, canonical WORK review policy). |
 | F18 Check | Yes | `check` skill (`disable-model-invocation: true`, uses `check_project`, stops cleanly on older servers). |
 
+### Tools that answer a whole question
+
+The `context` skill uses these when the server offers them, and falls back to
+the tools named in brackets on an older server:
+
+- `recall` (else `search`): the records relevant to the task, with their
+  bodies and the records each is linked to, in one call. Superseded and
+  cancelled records are left out, and nothing comes back when nothing is
+  relevant.
+- `unfinished` (else `list_records` with `status: "open"`): what is blocking,
+  blocked, open or unverified in the project.
+- `implications` (else `impact`): what a change to a record affects, what
+  governs it, and what is only related to it.
+
+The per-file lookup before an edit still uses `search`, and the `intend`
+skill still uses `search` and `impact`.
+
 ### Skills (`skills/`)
 
 - `context` — Initialize project and gather relevant context before starting work, including the project's procedures (`proc` records: how a recurring action is done), which the agent follows and corrects

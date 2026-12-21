@@ -40,10 +40,13 @@ const subscribe = apiKey()
 emitInjectStep(
   `[reqall] Follow the Reqall \`context\` skill with project_name="${name}": ` +
     `(1) call upsert_project using EXACTLY name="${name}", ` +
-    `(2) search Reqall for context relevant to the user's task (with include_body: true when supported), ` +
-    `(3) list open records for this project, and its procedures (kind=proc) when the server offers that kind. ` +
+    `(2) recall context relevant to the user's task (recall when the server offers it; otherwise search, ` +
+    `with include_body: true when supported), ` +
+    `(3) list unfinished work for this project (unfinished when the server offers it; otherwise open records), ` +
+    `and its procedures (kind=proc) when the server offers that kind. ` +
     subscribe +
-    `Skip impact analysis unless the task changes existing tracked work (use direction: "semantic" when supported). ` +
+    `Skip the implications check unless the task changes existing tracked work ` +
+    `(implications when the server offers it; otherwise impact, with direction: "semantic" when supported). ` +
     `Reserved routing: machine-specific config/fixes -> "${machineProjectName()}", ` +
     `account-wide preferences/conventions -> ".user". conversationId="${sessionId}". ` +
     attributionNote(input),
