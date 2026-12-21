@@ -32,9 +32,9 @@ export function sessionLabel(input) {
 }
 export function attributionNote(input) {
     return (`Write attribution: on every Reqall write tool call whose schema lists a session_id ` +
-        `argument (upsert_record, upsert_link, delete_record, delete_link, sleep_apply, ` +
-        `merge_projects, ...), pass session_id="${sessionLabel(input)}"; omit it when the schema ` +
-        `has no such argument. This is not the subscriber label.`);
+        `argument (remember, reconcile, upsert_record, upsert_link, delete_record, delete_link, ` +
+        `sleep_apply, merge_projects, ...), pass session_id="${sessionLabel(input)}"; omit it when ` +
+        `the schema has no such argument. This is not the subscriber label.`);
 }
 export function machineProjectName() {
     return policyMachineProjectName();
